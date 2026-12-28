@@ -1711,6 +1711,8 @@ pcall(function()
         StrokeThickness = 2,
         Color = ColorSequence.new(Color3.fromHex("#5AC8FA"), Color3.fromHex("#1B5E8C")),
         Draggable = true,
+        Enabled = true,
+        OnlyMobile = false, -- paksa tombol restore selalu muncul setelah minimize (termasuk di emulator/PC)
     })
 end)
 

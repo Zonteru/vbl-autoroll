@@ -12,6 +12,8 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/Zonteru/vbl-autoroll/
 
 Masuk ke Volleyball Legends, tunggu sampai di **lobby**, baru execute. Window **VBL AutoRoll+** langsung muncul.
 
+**Minimize:** klik ikon `—` di pojok kanan atas title bar. Window bakal mengecil jadi tombol kecil **AutoRoll+** di atas layar (bisa digeser) — klik tombol itu buat buka window lagi. Script tetap jalan waktu window di-minimize. Ini sudah dipaksa aktif di semua device (termasuk emulator/PC yang punya keyboard, yang tadinya bikin tombol restore WindUI gak muncul).
+
 ## Yang baru
 
 | Fitur | Keterangan |
