@@ -1063,6 +1063,7 @@ end
 
 local function startKind(kind)
     userStopped = false
+    stopFarm(false)
     run.kind = nil
     run.token = run.token + 1
     cfg.style.on, cfg.ability.on, cfg.daily.on = false, false, false
@@ -1517,9 +1518,7 @@ end
 local function startFarm()
     userStopped = false
     leavingTriggered = false
-    run.kind = nil
-    run.token = run.token + 1
-    if Season then pcall(Season.halt) end
+    stopAll(nil)
     stopFarmLoopsOnly()
     farmRun.token = farmRun.token + 1
     farmRun.active = true
