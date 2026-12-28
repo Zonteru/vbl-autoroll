@@ -86,6 +86,35 @@ local TIER_ORDER = { "Common", "Rare", "Epic", "Legendary", "Godly", "Secret", "
 local TIER_RANK = {}
 for i, t in ipairs(TIER_ORDER) do TIER_RANK[t] = i end
 
+local KIND_TIERS = { style = {}, ability = {} }
+for _, pair in ipairs({ { "style", STYLE_LIST }, { "ability", ABILITY_LIST } }) do
+    local seen = {}
+    for _, it in ipairs(pair[2]) do
+        if not seen[it[2]] then
+            seen[it[2]] = true
+            KIND_TIERS[pair[1]][#KIND_TIERS[pair[1]] + 1] = it[2]
+        end
+    end
+end
+
+-- Normalisasi pilihan tier (tabel / string tunggal) -> array tier valid berurutan sesuai TIER_ORDER.
+local function cleanTierList(kind, values)
+    local valid = {}
+    for _, t in ipairs(KIND_TIERS[kind] or {}) do valid[t] = true end
+    if type(values) == "string" then values = { values } end
+    local picked = {}
+    if type(values) == "table" then
+        for _, v in ipairs(values) do
+            if type(v) == "string" and valid[v] then picked[v] = true end
+        end
+    end
+    local out = {}
+    for _, t in ipairs(TIER_ORDER) do
+        if picked[t] then out[#out + 1] = t end
+    end
+    return out
+end
+
 local REWARD_ASSET_MAP = {
     ["88928317881727"] = "MasterySkip",
     ["140161083217291"] = "Gem",
@@ -141,8 +170,8 @@ end
 
 local function freshCfg()
     return {
-        style = { target = "", tier = "", tierExact = false, lucky = false, autoLock = true, on = false },
-        ability = { target = "", tier = "", tierExact = false, lucky = false, autoLock = true, on = false },
+        style = { target = "", tiers = {}, tierExact = false, lucky = false, autoLock = true, on = false },
+        ability = { target = "", tiers = {}, tierExact = false, lucky = false, autoLock = true, on = false },
         daily = {
             preset = "MasterySkip (Maskip)",
             target = "MasterySkip",
@@ -162,6 +191,20 @@ local function freshCfg()
 end
 local cfg = freshCfg()
 
+-- Reset isi cfg tanpa mengganti tabel (biar referensi C di tiap tab tetap valid).
+local function resetCfgInPlace()
+    local fresh = freshCfg()
+    for k, v in pairs(fresh) do
+        if type(v) == "table" and type(cfg[k]) == "table" then
+            local cur = cfg[k]
+            for kk in pairs(cur) do cur[kk] = nil end
+            for kk, vv in pairs(v) do cur[kk] = vv end
+        else
+            cfg[k] = v
+        end
+    end
+end
+
 local function saveCfg()
     pcall(function()
         if type(makefolder) == "function" and type(isfolder) == "function" and not isfolder(FOLDER) then
@@ -173,49 +216,155 @@ local function saveCfg()
     end)
 end
 
+local function applyCfgData(d, keepFixLag)
+    if type(d) ~= "table" then return end
+    for _, k in ipairs({ "style", "ability" }) do
+        if type(d[k]) == "table" then
+            if type(d[k].target) == "string" then cfg[k].target = d[k].target end
+            if type(d[k].tiers) == "table" then
+                cfg[k].tiers = cleanTierList(k, d[k].tiers)
+            elseif type(d[k].tier) == "string" and d[k].tier ~= "" then
+                cfg[k].tiers = cleanTierList(k, { d[k].tier }) -- format lama (tier tunggal)
+            end
+            cfg[k].tierExact = d[k].tierExact == true
+            cfg[k].lucky = d[k].lucky == true
+            cfg[k].autoLock = d[k].autoLock ~= false
+            cfg[k].on = d[k].on == true
+        end
+    end
+    if type(d.daily) == "table" then
+        if type(d.daily.preset) == "string" and table.find(PRESET_TARGETS, d.daily.preset) then
+            cfg.daily.preset = d.daily.preset
+        end
+        if type(d.daily.target) == "string" then cfg.daily.target = d.daily.target end
+        if tonumber(d.daily.minAmount) then cfg.daily.minAmount = math.max(1, math.floor(tonumber(d.daily.minAmount))) end
+        if tonumber(d.daily.slot) then cfg.daily.slot = math.clamp(math.floor(tonumber(d.daily.slot)), 1, 3) end
+        cfg.daily.all = d.daily.all == true
+        cfg.daily.skipCompleted = d.daily.skipCompleted ~= false
+        cfg.daily.on = d.daily.on == true
+    end
+    if type(d.farm) == "table" then
+        cfg.farm.on = d.farm.on == true
+        cfg.farm.fixLag = (keepFixLag == true) and d.farm.fixLag == true or false
+        cfg.farm.codesDone = d.farm.codesDone == true
+        if tonumber(d.farm.interval) then cfg.farm.interval = math.max(tonumber(d.farm.interval), 0.005) end
+        if tonumber(d.farm.targetLevel) then cfg.farm.targetLevel = clampTargetLevel(d.farm.targetLevel) end
+    end
+    if type(d.season) == "table" then cfg.season.on = d.season.on == true end
+    if tonumber(d.max) then cfg.max = math.clamp(math.floor(tonumber(d.max)), 1, 25) end
+    if table.find(DELAYS, tonumber(d.delay)) then cfg.delay = tonumber(d.delay) end
+    if d.rollback == false then cfg.rollback = false end
+    if d.autoExecute == false then cfg.autoExecute = false end
+end
+
 local function loadCfg()
     pcall(function()
         if type(isfile) ~= "function" or not isfile(FILE) then return end
-        local d = HttpService:JSONDecode(readfile(FILE))
-        if type(d) ~= "table" then return end
-        for _, k in ipairs({ "style", "ability" }) do
-            if type(d[k]) == "table" then
-                if type(d[k].target) == "string" then cfg[k].target = d[k].target end
-                if type(d[k].tier) == "string" then
-                    cfg[k].tier = (d[k].tier == "" or TIER_RANK[d[k].tier] ~= nil) and d[k].tier or ""
-                end
-                cfg[k].tierExact = d[k].tierExact == true
-                cfg[k].lucky = d[k].lucky == true
-                cfg[k].autoLock = d[k].autoLock ~= false
-                cfg[k].on = d[k].on == true
-            end
-        end
-        if type(d.daily) == "table" then
-            if type(d.daily.preset) == "string" and table.find(PRESET_TARGETS, d.daily.preset) then
-                cfg.daily.preset = d.daily.preset
-            end
-            if type(d.daily.target) == "string" then cfg.daily.target = d.daily.target end
-            if tonumber(d.daily.minAmount) then cfg.daily.minAmount = math.max(1, math.floor(tonumber(d.daily.minAmount))) end
-            if tonumber(d.daily.slot) then cfg.daily.slot = math.clamp(math.floor(tonumber(d.daily.slot)), 1, 3) end
-            cfg.daily.all = d.daily.all == true
-            cfg.daily.skipCompleted = d.daily.skipCompleted ~= false
-            cfg.daily.on = d.daily.on == true
-        end
-        if type(d.farm) == "table" then
-            cfg.farm.on = d.farm.on == true
-            cfg.farm.fixLag = false
-            cfg.farm.codesDone = d.farm.codesDone == true
-            if tonumber(d.farm.interval) then cfg.farm.interval = math.max(tonumber(d.farm.interval), 0.005) end
-            if tonumber(d.farm.targetLevel) then cfg.farm.targetLevel = clampTargetLevel(d.farm.targetLevel) end
-        end
-        if type(d.season) == "table" then cfg.season.on = d.season.on == true end
-        if tonumber(d.max) then cfg.max = math.clamp(math.floor(tonumber(d.max)), 1, 25) end
-        if table.find(DELAYS, tonumber(d.delay)) then cfg.delay = tonumber(d.delay) end
-        if d.rollback == false then cfg.rollback = false end
-        if d.autoExecute == false then cfg.autoExecute = false end
+        applyCfgData(HttpService:JSONDecode(readfile(FILE)), false)
     end)
 end
 loadCfg()
+
+-- =====================================================================
+-- SAVED CONFIG PROFILES (VBLAutoRoll/configs/<nama>.json)
+-- =====================================================================
+local CONFIG_DIR = FOLDER .. "/configs"
+local CONFIG_META_FILE = FOLDER .. "/config_meta.json"
+local configMeta = { autoload = false, last = "" }
+
+local function ensureDir(path)
+    pcall(function()
+        if type(isfolder) == "function" and type(makefolder) == "function" and not isfolder(path) then
+            makefolder(path)
+        end
+    end)
+end
+
+local function saveConfigMeta()
+    pcall(function()
+        ensureDir(FOLDER)
+        if type(writefile) == "function" then
+            writefile(CONFIG_META_FILE, HttpService:JSONEncode(configMeta))
+        end
+    end)
+end
+
+local function loadConfigMeta()
+    pcall(function()
+        if type(isfile) ~= "function" or type(readfile) ~= "function" then return end
+        if not isfile(CONFIG_META_FILE) then return end
+        local d = HttpService:JSONDecode(readfile(CONFIG_META_FILE))
+        if type(d) ~= "table" then return end
+        configMeta.autoload = d.autoload == true
+        configMeta.last = type(d.last) == "string" and d.last or ""
+    end)
+end
+loadConfigMeta()
+
+local function sanitizeConfigName(name)
+    local s = tostring(name or ""):match("^%s*(.-)%s*$") or ""
+    s = s:gsub("[^%w_%- ]", "_"):gsub("%s+", " ")
+    if #s > 40 then s = s:sub(1, 40) end
+    return s
+end
+
+local function configFilePath(name)
+    return CONFIG_DIR .. "/" .. sanitizeConfigName(name) .. ".json"
+end
+
+local function configExists(name)
+    local s = sanitizeConfigName(name)
+    if s == "" then return false end
+    local ok, res = pcall(function()
+        return type(isfile) == "function" and isfile(configFilePath(s))
+    end)
+    return ok and res == true
+end
+
+local function listSavedConfigs()
+    local names, seen = {}, {}
+    pcall(function()
+        if type(listfiles) ~= "function" then return end
+        ensureDir(CONFIG_DIR)
+        for _, f in ipairs(listfiles(CONFIG_DIR)) do
+            local base = tostring(f):match("([^/\\]+)%.json$")
+            if base and base ~= "" and not seen[base] then
+                seen[base] = true
+                names[#names + 1] = base
+            end
+        end
+    end)
+    table.sort(names, function(a, b) return a:lower() < b:lower() end)
+    return names
+end
+
+local function saveNamedConfigFile(name)
+    local safe = sanitizeConfigName(name)
+    if safe == "" or type(writefile) ~= "function" then return nil end
+    local ok = pcall(function()
+        ensureDir(FOLDER)
+        ensureDir(CONFIG_DIR)
+        local copy = HttpService:JSONDecode(HttpService:JSONEncode(cfg))
+        writefile(configFilePath(safe), HttpService:JSONEncode(copy))
+    end)
+    if not ok then return nil end
+    configMeta.last = safe
+    saveConfigMeta()
+    return safe
+end
+
+local function readNamedConfigFile(name)
+    local safe = sanitizeConfigName(name)
+    if safe == "" then return nil end
+    local ok, d = pcall(function()
+        if type(isfile) ~= "function" or type(readfile) ~= "function" then return nil end
+        local path = configFilePath(safe)
+        if not isfile(path) then return nil end
+        return HttpService:JSONDecode(readfile(path))
+    end)
+    if ok and type(d) == "table" then return d end
+    return nil
+end
 
 -- =====================================================================
 -- SMALL HELPERS
@@ -228,8 +377,7 @@ local function stripRarity(label)
     return (tostring(label or ""):gsub("%s*%b()%s*$", ""):gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
--- ---------- target per tier ----------
-local TIER_OPT_OFF = "Off (pakai target nama)"
+-- ---------- target per tier (bisa pilih lebih dari 1 tier) ----------
 local STYLE_RARITY_N, ABILITY_RARITY_N = {}, {}
 for name, tier in pairs(STYLE_RARITY) do STYLE_RARITY_N[normalize(name)] = tier end
 for name, tier in pairs(ABILITY_RARITY) do ABILITY_RARITY_N[normalize(name)] = tier end
@@ -265,7 +413,7 @@ local function parseGoal(kind, C)
             local isMinToken = candidate ~= nil
             local rank = tierRankByToken(candidate or raw)
             if rank and isMinToken then
-                if not goal.minRank or rank > goal.minRank then goal.minRank = rank end
+                if not goal.minRank or rank < goal.minRank then goal.minRank = rank end
             elseif rank then
                 goal.exactRanks[rank] = true
             else
@@ -277,12 +425,14 @@ local function parseGoal(kind, C)
             end
         end
     end
-    local cfgRank = tierRankByToken(C.tier)
-    if cfgRank then
-        if C.tierExact then
-            goal.exactRanks[cfgRank] = true
-        elseif not goal.minRank or cfgRank > goal.minRank then
-            goal.minRank = cfgRank
+    for _, tierName in ipairs(cleanTierList(kind, C.tiers)) do
+        local rank = TIER_RANK[tierName]
+        if rank then
+            if C.tierExact then
+                goal.exactRanks[rank] = true
+            elseif not goal.minRank or rank < goal.minRank then
+                goal.minRank = rank
+            end
         end
     end
     return goal
@@ -308,13 +458,22 @@ local function isGoalHit(kind, value, goal)
     return goal.exactRanks[rank] == true
 end
 
-local function goalText(C)
+local function goalText(kind, C)
     local parts = {}
     local raw = tostring(C.target or ""):gsub("^%s+", ""):gsub("%s+$", "")
     if raw ~= "" then parts[#parts + 1] = raw end
-    local _, tname = tierRankByToken(C.tier)
-    if tname then
-        parts[#parts + 1] = C.tierExact and ("hanya " .. tname) or (tname .. "+")
+    local tiers = cleanTierList(kind, C.tiers)
+    if #tiers > 0 then
+        if C.tierExact then
+            parts[#parts + 1] = "hanya " .. table.concat(tiers, "/")
+        else
+            local bestRank = nil
+            for _, t in ipairs(tiers) do
+                local r = TIER_RANK[t]
+                if r and (not bestRank or r < bestRank) then bestRank = r end
+            end
+            if bestRank then parts[#parts + 1] = TIER_ORDER[bestRank] .. "+" end
+        end
     end
     return table.concat(parts, " / ")
 end
@@ -322,7 +481,7 @@ end
 local function tierOptionList(list)
     local present = {}
     for _, it in ipairs(list) do present[it[2]] = true end
-    local out = { TIER_OPT_OFF }
+    local out = {}
     for _, t in ipairs(TIER_ORDER) do
         if present[t] then out[#out + 1] = t end
     end
@@ -1125,6 +1284,8 @@ local function syncToggles()
     if toggles.farm then pcall(function() toggles.farm:Set(cfg.farm.on) end) end
     if toggles.season then pcall(function() toggles.season:Set(cfg.season.on) end) end
     if toggles.fixLag then pcall(function() toggles.fixLag:Set(cfg.farm.fixLag) end) end
+    if toggles.styleLock then pcall(function() toggles.styleLock:Set(cfg.style.autoLock) end) end
+    if toggles.abilityLock then pcall(function() toggles.abilityLock:Set(cfg.ability.autoLock) end) end
     settingToggles = false
 end
 
@@ -1708,7 +1869,7 @@ local function stopAndResetAll()
     stopFarm(false)
     run.kind = nil
     run.token = run.token + 1
-    cfg = freshCfg()
+    resetCfgInPlace()
     pcall(function()
         if type(isfile) == "function" and type(delfile) == "function" and isfile(FILE) then
             delfile(FILE)
@@ -1765,7 +1926,7 @@ local function runTargetLevelRedeemAndRoll(currentLevel)
         notify("Auto Farm", "Level " .. tostring(currentLevel) .. " siap, tapi Target Style belum diisi.", 6)
         return
     end
-    notify("Auto Farm", "Level siap → mulai Auto Roll Style: " .. goalText(cfg.style), 5)
+    notify("Auto Farm", "Level siap → mulai Auto Roll Style: " .. goalText("style", cfg.style), 5)
     startKind("style")
 end
 
@@ -1995,6 +2156,9 @@ local function buildDropdown(list, placeholder)
     return values
 end
 
+-- Referensi widget buat refresh tampilan pas Load Config
+local ui = {}
+
 -- ---------- TAB STYLE ----------
 do
     local C = cfg.style
@@ -2014,8 +2178,9 @@ do
             C.target = stripRarity(option)
         end),
     })
+    ui.stylePick = dd
 
-    tab:Input({
+    ui.styleTarget = tab:Input({
         Title = "Target manual (nama / tier, mis. Godly+ / Secret / Godly)",
         Value = C.target,
         Placeholder = "Hinto, Kyamo (Godly), atau Godly+ / Secret+",
@@ -2025,22 +2190,25 @@ do
         end),
     })
 
-    tab:Dropdown({
-        Title = "Target Tier Style (gacha per tier)",
+    ui.styleTier = tab:Dropdown({
+        Title = "Target Tier Style (bisa pilih lebih dari 1)",
+        Desc = "Klik satu atau beberapa tier. Kosong = off / pakai target nama.",
+        Multi = true,
+        AllowNone = true,
         Values = tierOptionList(STYLE_LIST),
-        Value = (C.tier ~= "" and C.tier) or TIER_OPT_OFF,
-        Callback = onChange(function(option)
-            C.tier = (option == TIER_OPT_OFF) and "" or option
+        Value = cleanTierList("style", C.tiers),
+        Callback = onChange(function(values)
+            C.tiers = cleanTierList("style", values)
         end),
     })
 
-    tab:Toggle({
-        Title = "Tier itu aja (off = tier itu ke atas)",
+    ui.styleExact = tab:Toggle({
+        Title = "Tier itu aja (off = tiap tier ke atas)",
         Value = C.tierExact,
         Callback = onChange(function(on) C.tierExact = on end),
     })
 
-    tab:Dropdown({
+    ui.styleLucky = tab:Dropdown({
         Title = "Tipe Spin",
         Values = { "Normal", "Lucky" },
         Value = C.lucky and "Lucky" or "Normal",
@@ -2052,6 +2220,7 @@ do
         Value = C.autoLock,
         Callback = onChange(function(on) C.autoLock = on end),
     })
+    ui.styleLock = toggles.styleLock
 
     tab:Button({
         Title = "Lock Slot Sekarang (slot aktif)",
@@ -2114,8 +2283,9 @@ do
             C.target = stripRarity(option)
         end),
     })
+    ui.abilityPick = dd
 
-    tab:Input({
+    ui.abilityTarget = tab:Input({
         Title = "Target manual (nama / tier, mis. Godly+ / Secret / Godly)",
         Value = C.target,
         Placeholder = "Shield Breaker, Steel Block, atau Godly+ / Secret+",
@@ -2125,22 +2295,25 @@ do
         end),
     })
 
-    tab:Dropdown({
-        Title = "Target Tier Ability (gacha per tier)",
+    ui.abilityTier = tab:Dropdown({
+        Title = "Target Tier Ability (bisa pilih lebih dari 1)",
+        Desc = "Klik satu atau beberapa tier. Kosong = off / pakai target nama.",
+        Multi = true,
+        AllowNone = true,
         Values = tierOptionList(ABILITY_LIST),
-        Value = (C.tier ~= "" and C.tier) or TIER_OPT_OFF,
-        Callback = onChange(function(option)
-            C.tier = (option == TIER_OPT_OFF) and "" or option
+        Value = cleanTierList("ability", C.tiers),
+        Callback = onChange(function(values)
+            C.tiers = cleanTierList("ability", values)
         end),
     })
 
-    tab:Toggle({
-        Title = "Tier itu aja (off = tier itu ke atas)",
+    ui.abilityExact = tab:Toggle({
+        Title = "Tier itu aja (off = tiap tier ke atas)",
         Value = C.tierExact,
         Callback = onChange(function(on) C.tierExact = on end),
     })
 
-    tab:Dropdown({
+    ui.abilityLucky = tab:Dropdown({
         Title = "Tipe Spin",
         Values = { "Normal", "Lucky" },
         Value = C.lucky and "Lucky" or "Normal",
@@ -2152,6 +2325,7 @@ do
         Value = C.autoLock,
         Callback = onChange(function(on) C.autoLock = on end),
     })
+    ui.abilityLock = toggles.abilityLock
 
     toggles.ability = tab:Toggle({
         Title = "Auto Roll Ability",
@@ -2183,7 +2357,7 @@ do
     local C = cfg.daily
     local tab = Window:Tab({ Title = "Daily", Icon = "calendar" })
 
-    tab:Dropdown({
+    ui.dailyPreset = tab:Dropdown({
         Title = "Quick Select Target Reward",
         Values = PRESET_TARGETS,
         Value = C.preset,
@@ -2193,7 +2367,7 @@ do
         end),
     })
 
-    tab:Input({
+    ui.dailyTarget = tab:Input({
         Title = "Custom Target (atau Asset ID)",
         Value = C.target,
         Placeholder = "MasterySkip, Gem, Yen",
@@ -2205,19 +2379,19 @@ do
         end),
     })
 
-    tab:Dropdown({
+    ui.dailySlot = tab:Dropdown({
         Title = "Quest Slot to Reroll",
         Values = { "1", "2", "3" },
         Value = tostring(C.slot),
         Callback = onChange(function(option) C.slot = tonumber(option) or 1 end),
     })
 
-    tab:Toggle({
+    ui.dailyAll = tab:Toggle({
         Title = "Check All 3 Slots",
         Value = C.all,
         Callback = onChange(function(on) C.all = on end),
     })
-    tab:Toggle({
+    ui.dailySkip = tab:Toggle({
         Title = "Skip Completed Slots",
         Value = C.skipCompleted,
         Callback = onChange(function(on) C.skipCompleted = on end),
@@ -2262,21 +2436,21 @@ end
 do
     local tab = Window:Tab({ Title = "Farm", Icon = "swords" })
 
-    tab:Input({
+    ui.farmLevel = tab:Input({
         Title = "Target Level Farm (999 = tanpa batas)",
         Value = tostring(cfg.farm.targetLevel),
         Placeholder = "15",
         Callback = onChange(function(text) cfg.farm.targetLevel = clampTargetLevel(text) end),
     })
 
-    tab:Input({
+    ui.farmInterval = tab:Input({
         Title = "Interval Farm (detik)",
         Value = tostring(cfg.farm.interval),
         Placeholder = "0.01",
         Callback = onChange(function(text) cfg.farm.interval = math.max(tonumber(text) or 0.01, 0.005) end),
     })
 
-    tab:Dropdown({
+    ui.farmLucky = tab:Dropdown({
         Title = "Tipe Spin untuk Style Roll",
         Values = { "Normal", "Lucky" },
         Value = cfg.style.lucky and "Lucky" or "Normal",
@@ -2310,6 +2484,7 @@ do
             if on then enableHeavenFixLag() else disableHeavenFixLag() end
         end,
     })
+    ui.fixLag = toggles.fixLag
 
     tab:Button({
         Title = "Return ke Lobby",
@@ -2357,13 +2532,151 @@ do
     })
 end
 
+-- =====================================================================
+-- CONFIG PROFILES: refresh UI + load/activate
+-- =====================================================================
+local draftConfigName = ""
+local selectedConfigName = configMeta.last ~= "" and configMeta.last or ""
+
+local function refreshCfgUI()
+    settingToggles = true
+    pcall(function()
+        local s, a, dly, frm = cfg.style, cfg.ability, cfg.daily, cfg.farm
+        if ui.stylePick then ui.stylePick:Select(dropdownLabel(s.target, STYLE_LIST) or (s.target ~= "" and CUSTOM_OPT or PLACEHOLDER_STYLE)) end
+        if ui.styleTarget then ui.styleTarget:Set(s.target or "") end
+        if ui.styleTier then ui.styleTier:Select(cleanTierList("style", s.tiers)) end
+        if ui.styleExact then ui.styleExact:Set(s.tierExact == true) end
+        if ui.styleLucky then ui.styleLucky:Select(s.lucky and "Lucky" or "Normal") end
+        if ui.styleLock then ui.styleLock:Set(s.autoLock ~= false) end
+
+        if ui.abilityPick then ui.abilityPick:Select(dropdownLabel(a.target, ABILITY_LIST) or (a.target ~= "" and CUSTOM_OPT or PLACEHOLDER_ABILITY)) end
+        if ui.abilityTarget then ui.abilityTarget:Set(a.target or "") end
+        if ui.abilityTier then ui.abilityTier:Select(cleanTierList("ability", a.tiers)) end
+        if ui.abilityExact then ui.abilityExact:Set(a.tierExact == true) end
+        if ui.abilityLucky then ui.abilityLucky:Select(a.lucky and "Lucky" or "Normal") end
+        if ui.abilityLock then ui.abilityLock:Set(a.autoLock ~= false) end
+
+        if ui.dailyPreset then ui.dailyPreset:Select(dly.preset) end
+        if ui.dailyTarget then ui.dailyTarget:Set(dly.target or "") end
+        if ui.dailySlot then ui.dailySlot:Select(tostring(dly.slot)) end
+        if ui.dailyAll then ui.dailyAll:Set(dly.all == true) end
+        if ui.dailySkip then ui.dailySkip:Set(dly.skipCompleted ~= false) end
+
+        if ui.farmLevel then ui.farmLevel:Set(tostring(frm.targetLevel)) end
+        if ui.farmInterval then ui.farmInterval:Set(tostring(frm.interval)) end
+        if ui.farmLucky then ui.farmLucky:Select(s.lucky and "Lucky" or "Normal") end
+        if ui.fixLag then ui.fixLag:Set(frm.fixLag == true) end
+
+        if ui.max then ui.max:Select(tostring(cfg.max)) end
+        if ui.delay then ui.delay:Select(tostring(cfg.delay)) end
+        if ui.rollback then ui.rollback:Set(cfg.rollback ~= false) end
+        if ui.autoExecute then ui.autoExecute:Set(cfg.autoExecute ~= false) end
+    end)
+    settingToggles = false
+    syncToggles()
+end
+
+local function resumeActiveFeatures(silent)
+    userStopped = false
+    if cfg.farm.on then
+        if not silent then notify("Config", "Auto Farm aktif.", 3) end
+        startFarm()
+        return true
+    end
+    if cfg.season.on then
+        cfg.season.on = true
+        saveCfg()
+        syncToggles()
+        Season.start()
+        return true
+    end
+    for _, k in ipairs({ "style", "ability", "daily" }) do
+        if cfg[k].on then
+            if not silent then notify("Config", (KIND[k] and KIND[k].title or k) .. " auto aktif.", 3) end
+            startKind(k)
+            return true
+        end
+    end
+    return false
+end
+
+local function loadConfigByName(name, opts)
+    opts = opts or {}
+    local safe = sanitizeConfigName(name)
+    if safe == "" then
+        if not opts.silent then notify("Config", "Nama config masih kosong.", 4) end
+        return false
+    end
+    local d = readNamedConfigFile(safe)
+    if not d then
+        if not opts.silent then notify("Config", "Config '" .. safe .. "' gak ketemu.", 4) end
+        return false
+    end
+    stopAll(nil)
+    stopFarm(false)
+    pcall(Season.halt)
+    userStopped = false
+    resetCfgInPlace()
+    applyCfgData(d, true)
+    configMeta.last = safe
+    saveConfigMeta()
+    saveCfg()
+    refreshCfgUI()
+    pcall(function()
+        if cfg.farm.fixLag then enableHeavenFixLag() else disableHeavenFixLag() end
+    end)
+    if not opts.silent then notify("Config", "Config '" .. safe .. "' dimuat.", 4) end
+    if opts.activate ~= false then
+        local started = resumeActiveFeatures(opts.silent)
+        if not opts.silent and not started then
+            notify("Config", "Settingan dimuat (nggak ada fitur auto yang ON).", 3)
+        end
+    end
+    return true
+end
+
+local function refreshConfigDropdown(preferred)
+    local names = listSavedConfigs()
+    local values = #names > 0 and names or { "(belum ada config)" }
+    local chosen = preferred
+    if not chosen or chosen == "" or not table.find(values, chosen) then
+        if configMeta.last ~= "" and table.find(values, configMeta.last) then
+            chosen = configMeta.last
+        elseif selectedConfigName ~= "" and table.find(values, selectedConfigName) then
+            chosen = selectedConfigName
+        else
+            chosen = values[1]
+        end
+    end
+    selectedConfigName = (chosen ~= "(belum ada config)") and chosen or ""
+    pcall(function()
+        if ui.configList then
+            if type(ui.configList.Refresh) == "function" then ui.configList:Refresh(values) end
+            ui.configList:Select(chosen)
+        end
+    end)
+end
+
+local function currentConfigInputName()
+    local v = ""
+    pcall(function()
+        if ui.configName and type(ui.configName.Value) == "string" then v = ui.configName.Value end
+    end)
+    v = sanitizeConfigName(v)
+    if v == "" then v = sanitizeConfigName(draftConfigName) end
+    if v == "" then v = sanitizeConfigName(selectedConfigName) end
+    if v == "" then v = sanitizeConfigName(configMeta.last) end
+    if v == "" then v = "default" end
+    return v
+end
+
 -- ---------- TAB SETTINGS ----------
 do
     local tab = Window:Tab({ Title = "Settings", Icon = "settings" })
 
     local maxValues = {}
     for i = 1, 25 do maxValues[i] = tostring(i) end
-    tab:Dropdown({
+    ui.max = tab:Dropdown({
         Title = "Max Rolls (1-25)",
         Values = maxValues,
         Value = tostring(cfg.max),
@@ -2372,22 +2685,131 @@ do
 
     local delayValues = {}
     for i, d in ipairs(DELAYS) do delayValues[i] = tostring(d) end
-    tab:Dropdown({
+    ui.delay = tab:Dropdown({
         Title = "Delay Between Rolls (detik)",
         Values = delayValues,
         Value = tostring(cfg.delay),
         Callback = onChange(function(option) cfg.delay = tonumber(option) or 0 end),
     })
 
-    tab:Toggle({
+    ui.rollback = tab:Toggle({
         Title = "Auto Rollback + Rejoin Saat Habis Roll",
         Value = cfg.rollback,
         Callback = onChange(function(on) cfg.rollback = on end),
     })
-    tab:Toggle({
+    ui.autoExecute = tab:Toggle({
         Title = "Auto Execute Setelah Rejoin",
         Value = cfg.autoExecute,
         Callback = onChange(function(on) cfg.autoExecute = on end),
+    })
+
+    -- ===== CONFIG (Save / Load / Autoload) =====
+    local initialConfigs = listSavedConfigs()
+    local initialConfigValues = #initialConfigs > 0 and initialConfigs or { "(belum ada config)" }
+    selectedConfigName = (configMeta.last ~= "" and configExists(configMeta.last)) and configMeta.last
+        or (#initialConfigs > 0 and initialConfigs[1] or "")
+    draftConfigName = configMeta.last ~= "" and configMeta.last or (selectedConfigName ~= "" and selectedConfigName or "default")
+
+    ui.configList = tab:Dropdown({
+        Title = "Config — Tersimpan (pilih buat Load)",
+        Desc = "Save = simpan settingan sekarang · Load = pakai settingan tersimpan · Autoload = otomatis pas script jalan",
+        Values = initialConfigValues,
+        Value = selectedConfigName ~= "" and selectedConfigName or "(belum ada config)",
+        Callback = function(option)
+            if option == "(belum ada config)" then
+                selectedConfigName = ""
+                return
+            end
+            selectedConfigName = option
+            draftConfigName = option
+            pcall(function() if ui.configName then ui.configName:Set(option) end end)
+        end,
+    })
+
+    ui.configName = tab:Input({
+        Title = "Config — Nama (buat Save / Autoload)",
+        Value = draftConfigName,
+        Placeholder = "default",
+        Callback = function(text)
+            local s = sanitizeConfigName(text)
+            if s ~= "" then draftConfigName = s end
+        end,
+    })
+
+    tab:Button({
+        Title = "💾 Save Config (simpan settingan sekarang)",
+        Callback = function()
+            local saved = saveNamedConfigFile(currentConfigInputName())
+            if saved then
+                draftConfigName = saved
+                pcall(function() if ui.configName then ui.configName:Set(saved) end end)
+                refreshConfigDropdown(saved)
+                notify("Config", "Config '" .. saved .. "' disimpan" .. (configMeta.autoload and " (autoload ON)." or "."), 4)
+            else
+                notify("Config", "Gagal simpan config.", 4)
+            end
+        end,
+    })
+
+    tab:Button({
+        Title = "📂 Load Config (pakai settingan tersimpan)",
+        Callback = function()
+            local name = selectedConfigName
+            if name == "" or not configExists(name) then name = currentConfigInputName() end
+            if loadConfigByName(name) then
+                draftConfigName = sanitizeConfigName(name)
+                pcall(function() if ui.configName then ui.configName:Set(draftConfigName) end end)
+                refreshConfigDropdown(draftConfigName)
+            end
+        end,
+    })
+
+    toggles.autoload = tab:Toggle({
+        Title = "Autoload Config (pas script jalan fitur langsung aktif)",
+        Value = configMeta.autoload,
+        Callback = function(on)
+            if not ready or settingToggles then return end
+            configMeta.autoload = on
+            if on then
+                local saved = saveNamedConfigFile(currentConfigInputName())
+                if saved then
+                    draftConfigName = saved
+                    pcall(function() if ui.configName then ui.configName:Set(saved) end end)
+                    refreshConfigDropdown(saved)
+                    notify("Config", "Autoload ON: config '" .. saved .. "' otomatis dimuat & fiturnya langsung aktif tiap script dijalankan.", 5)
+                else
+                    configMeta.autoload = false
+                    saveConfigMeta()
+                    pcall(function() toggles.autoload:Set(false) end)
+                    notify("Config", "Gagal simpan config buat autoload.", 4)
+                end
+            else
+                saveConfigMeta()
+                notify("Config", "Autoload OFF.", 3)
+            end
+        end,
+    })
+
+    tab:Button({
+        Title = "Hapus Config Terpilih",
+        Callback = function()
+            local name = selectedConfigName
+            if name == "" or not configExists(name) then
+                notify("Config", "Pilih config dulu.", 4)
+                return
+            end
+            local ok = pcall(function() delfile(configFilePath(name)) end)
+            if ok then
+                if configMeta.last == name then
+                    configMeta.last = ""
+                    saveConfigMeta()
+                end
+                refreshConfigDropdown()
+                notify("Config", "Config '" .. name .. "' dihapus.", 4)
+            else
+                notify("Config", "Gagal hapus config.", 4)
+            end
+        end,
     })
 
     tab:Button({
@@ -2409,7 +2831,10 @@ do
     })
     tab:Button({
         Title = "Stop & Reset All",
-        Callback = function() stopAndResetAll() end,
+        Callback = function()
+            stopAndResetAll()
+            refreshCfgUI()
+        end,
     })
 end
 
@@ -2442,29 +2867,20 @@ genv.VBL_AUTOROLL_UNLOAD = unloadFn
 
 task.delay(1.5, function()
     ready = true
+    -- Autoload: pakai config tersimpan, lalu fitur yang ON langsung dijalankan.
+    if configMeta.autoload and configMeta.last ~= "" and configExists(configMeta.last) then
+        if loadConfigByName(configMeta.last, { silent = true, activate = false }) then
+            notify("Config", "Autoload '" .. configMeta.last .. "' — settingan & fitur langsung aktif.", 4)
+            resumeActiveFeatures(true)
+            return
+        end
+    end
     if cfg.autoExecute and not userStopped then
-        if cfg.farm.on then
-            notify("Auto Farm", "Lanjut Auto Farm setelah join...", 4)
-            startFarm()
-            return
-        end
-        if cfg.season.on then
-            cfg.season.on = true
-            saveCfg()
-            syncToggles()
-            Season.start()
-            return
-        end
-        for _, k in ipairs({ "style", "ability", "daily" }) do
-            if cfg[k].on then
-                notify("Auto Roll", "Lanjut " .. (KIND[k] and KIND[k].title or "Daily") .. " setelah rejoin...", 4)
-                startKind(k)
-                return
-            end
-        end
+        if resumeActiveFeatures(true) then return end
     else
         cfg.style.on, cfg.ability.on, cfg.daily.on, cfg.farm.on, cfg.season.on = false, false, false, false, false
         saveCfg()
+        syncToggles()
     end
 end)
 
