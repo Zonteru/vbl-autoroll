@@ -2123,7 +2123,17 @@ end
 -- =====================================================================
 -- UNLOAD + INIT
 -- =====================================================================
-genv.VBL_AUTOROLL_UNLOAD = function()
+local prevUnload = genv.VBL_AUTOROLL_UNLOAD
+if type(prevUnload) ~= "function" then
+    prevUnload = genv.VBL_AUTOROLL_UNLOAD_PREV
+end
+if type(prevUnload) == "function" then
+    pcall(prevUnload)
+end
+genv.VBL_AUTOROLL_UNLOAD_PREV = nil
+
+local unloadFn
+unloadFn = function()
     pcall(Season.halt)
     run.kind = nil
     run.token = run.token + 1
@@ -2131,13 +2141,11 @@ genv.VBL_AUTOROLL_UNLOAD = function()
     disableAntiAfk()
     removeFPSGui()
     pcall(function() Window:Destroy() end)
-    genv.VBL_AUTOROLL_UNLOAD = nil
+    if genv.VBL_AUTOROLL_UNLOAD == unloadFn then
+        genv.VBL_AUTOROLL_UNLOAD = nil
+    end
 end
-
-if type(genv.VBL_AUTOROLL_UNLOAD_PREV) == "function" then
-    pcall(genv.VBL_AUTOROLL_UNLOAD_PREV)
-end
-genv.VBL_AUTOROLL_UNLOAD_PREV = genv.VBL_AUTOROLL_UNLOAD
+genv.VBL_AUTOROLL_UNLOAD = unloadFn
 
 task.delay(1.5, function()
     ready = true
