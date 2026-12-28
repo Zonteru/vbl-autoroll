@@ -34,7 +34,7 @@ Masuk ke Volleyball Legends, tunggu sampai di **lobby**, baru execute. Window **
 
 Config ada di workspace executor: `VBLAutoRoll/config.json`. Kalau `Auto Execute Setelah Rejoin` ON dan auto roll lagi jalan saat rejoin, script lanjut sendiri setelah masuk lobby.
 
-> Biar auto-resume setelah rejoin jalan, steep executor butuh `queue_on_teleport` (atau Delta `AutoExecute`). Kalau executor-mu punya menu **Autoexecute** (Delta: `/sdcard/Delta/Autoexecute/text.txt`), ganti isinya dengan satu baris `loadstring` di atas.
+> Biar auto-resume setelah rejoin jalan, executor butuh `queue_on_teleport` (atau Delta `AutoExecute`). Kalau executor-mu punya menu **Autoexecute** (Delta: `/sdcard/Delta/Autoexecute/text.txt`), ganti isinya dengan satu baris `loadstring` di atas.
 
 ## Catatan teknis
 
