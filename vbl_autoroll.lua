@@ -82,6 +82,10 @@ for _, it in ipairs(ABILITY_LIST) do
     ABILITY_LABELS[#ABILITY_LABELS + 1] = it[1] .. " (" .. it[2] .. ")"
 end
 
+local TIER_ORDER = { "Common", "Rare", "Epic", "Legendary", "Godly", "Secret", "Ultra", "Evo" }
+local TIER_RANK = {}
+for i, t in ipairs(TIER_ORDER) do TIER_RANK[t] = i end
+
 local REWARD_ASSET_MAP = {
     ["88928317881727"] = "MasterySkip",
     ["140161083217291"] = "Gem",
@@ -137,8 +141,8 @@ end
 
 local function freshCfg()
     return {
-        style = { target = "", lucky = false, autoLock = true, on = false },
-        ability = { target = "", lucky = false, autoLock = true, on = false },
+        style = { target = "", tier = "", tierExact = false, lucky = false, autoLock = true, on = false },
+        ability = { target = "", tier = "", tierExact = false, lucky = false, autoLock = true, on = false },
         daily = {
             preset = "MasterySkip (Maskip)",
             target = "MasterySkip",
@@ -177,6 +181,10 @@ local function loadCfg()
         for _, k in ipairs({ "style", "ability" }) do
             if type(d[k]) == "table" then
                 if type(d[k].target) == "string" then cfg[k].target = d[k].target end
+                if type(d[k].tier) == "string" then
+                    cfg[k].tier = (d[k].tier == "" or TIER_RANK[d[k].tier] ~= nil) and d[k].tier or ""
+                end
+                cfg[k].tierExact = d[k].tierExact == true
                 cfg[k].lucky = d[k].lucky == true
                 cfg[k].autoLock = d[k].autoLock ~= false
                 cfg[k].on = d[k].on == true
@@ -220,25 +228,105 @@ local function stripRarity(label)
     return (tostring(label or ""):gsub("%s*%b()%s*$", ""):gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
-local function parseTargets(text)
-    local list, seen = {}, {}
-    for part in tostring(text or ""):gmatch("[^,;\n]+") do
-        local n = normalize(stripRarity(part))
-        if n ~= "" and not seen[n] then
-            seen[n] = true
-            list[#list + 1] = n
-        end
-    end
-    return list
+-- ---------- target per tier ----------
+local TIER_OPT_OFF = "Off (pakai target nama)"
+local STYLE_RARITY_N, ABILITY_RARITY_N = {}, {}
+for name, tier in pairs(STYLE_RARITY) do STYLE_RARITY_N[normalize(name)] = tier end
+for name, tier in pairs(ABILITY_RARITY) do ABILITY_RARITY_N[normalize(name)] = tier end
+
+local function rarityOf(kind, value)
+    local v = normalize(value)
+    if v == "" then return nil end
+    local map = (kind == "style") and STYLE_RARITY_N or ABILITY_RARITY_N
+    return map[v]
 end
 
-local function isHit(value, targets)
+local function tierRankByToken(value)
+    local v = normalize(value)
+    if v == "" then return nil, nil end
+    for _, t in ipairs(TIER_ORDER) do
+        if normalize(t) == v then return TIER_RANK[t], t end
+    end
+    return nil, nil
+end
+
+-- Target bisa dicampur: nama style/ability, tier (mis. "Godly" = hanya Godly),
+-- atau tier ke atas (mis. "Godly+", ">=Godly", "tier:Godly").
+local function parseGoal(kind, C)
+    local goal = { names = {}, exactRanks = {}, minRank = nil }
+    local seen = {}
+    for part in tostring(C.target or ""):gmatch("[^,;\n]+") do
+        local raw = part:match("^%s*(.-)%s*$")
+        if raw ~= "" then
+            local tierPart = raw:match("^[Tt][Ii][Ee][Rr]%s*[:=]%s*(.+)$")
+            local suffixMin = raw:match("^(.+)%+$")
+            local prefixMin = raw:match("^>=%s*(.+)$")
+            local candidate = tierPart or suffixMin or prefixMin
+            local isMinToken = candidate ~= nil
+            local rank = tierRankByToken(candidate or raw)
+            if rank and isMinToken then
+                if not goal.minRank or rank > goal.minRank then goal.minRank = rank end
+            elseif rank then
+                goal.exactRanks[rank] = true
+            else
+                local n = normalize(stripRarity(raw))
+                if n ~= "" and not seen[n] then
+                    seen[n] = true
+                    goal.names[#goal.names + 1] = n
+                end
+            end
+        end
+    end
+    local cfgRank = tierRankByToken(C.tier)
+    if cfgRank then
+        if C.tierExact then
+            goal.exactRanks[cfgRank] = true
+        elseif not goal.minRank or cfgRank > goal.minRank then
+            goal.minRank = cfgRank
+        end
+    end
+    return goal
+end
+
+local function goalEmpty(goal)
+    if goal.minRank then return false end
+    if next(goal.exactRanks) ~= nil then return false end
+    return #goal.names == 0
+end
+
+local function isGoalHit(kind, value, goal)
+    if not goal or not value then return false end
     local v = normalize(value)
     if v == "" then return false end
-    for _, t in ipairs(targets) do
+    for _, t in ipairs(goal.names) do
         if v == t then return true end
     end
-    return false
+    local tier = rarityOf(kind, value)
+    local rank = tier and TIER_RANK[tier]
+    if not rank then return false end
+    if goal.minRank and rank >= goal.minRank then return true end
+    return goal.exactRanks[rank] == true
+end
+
+local function goalText(C)
+    local parts = {}
+    local raw = tostring(C.target or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if raw ~= "" then parts[#parts + 1] = raw end
+    local _, tname = tierRankByToken(C.tier)
+    if tname then
+        parts[#parts + 1] = C.tierExact and ("hanya " .. tname) or (tname .. "+")
+    end
+    return table.concat(parts, " / ")
+end
+
+local function tierOptionList(list)
+    local present = {}
+    for _, it in ipairs(list) do present[it[2]] = true end
+    local out = { TIER_OPT_OFF }
+    for _, t in ipairs(TIER_ORDER) do
+        if present[t] then out[#out + 1] = t end
+    end
+    return out
 end
 
 local function canonicalReward(raw)
@@ -1107,13 +1195,14 @@ local function onHit(kind, name, rolls)
     C.on = false
     saveCfg()
     syncToggles()
-    notify("🎯 " .. K.title .. " kena!", tostring(name) .. " (" .. tostring(rolls) .. "x roll)" .. lockText, 8)
+    local tier = rarityOf(kind, name)
+    notify("🎯 " .. K.title .. " kena!", tostring(name) .. (tier and (" [" .. tier .. "]") or "") .. " (" .. tostring(rolls) .. "x roll)" .. lockText, 8)
 end
 
 local function runSpin(kind, my)
     local K, C = KIND[kind], cfg[kind]
-    local targets = parseTargets(C.target)
-    if #targets == 0 then
+    local goal = parseGoal(kind, C)
+    if goalEmpty(goal) then
         stopAll("Target " .. K.title .. " masih kosong.")
         return
     end
@@ -1128,7 +1217,7 @@ local function runSpin(kind, my)
     end
 
     cur = readCurrent(kind) or cur
-    if isHit(cur, targets) then
+    if isGoalHit(kind, cur, goal) then
         onHit(kind, cur, 0)
         return
     end
@@ -1182,8 +1271,8 @@ local function runSpin(kind, my)
             local after = waitResult(kind, cur, 3.5)
             if not alive(my) then return end
             local got = after or cur
-            if hint and not isHit(got, targets) and isHit(hint, targets) then got = hint end
-            if isHit(got, targets) then
+            if hint and not isGoalHit(kind, got, goal) and isGoalHit(kind, hint, goal) then got = hint end
+            if isGoalHit(kind, got, goal) then
                 onHit(kind, got, rolls)
                 return
             end
@@ -1670,13 +1759,13 @@ local function runTargetLevelRedeemAndRoll(currentLevel)
         task.wait(1.5)
         if userStopped then return end
     end
-    local targets = parseTargets(cfg.style.target)
-    if #targets == 0 then
+    local goal = parseGoal("style", cfg.style)
+    if goalEmpty(goal) then
         disableAntiAfk()
         notify("Auto Farm", "Level " .. tostring(currentLevel) .. " siap, tapi Target Style belum diisi.", 6)
         return
     end
-    notify("Auto Farm", "Level siap → mulai Auto Roll Style: " .. cfg.style.target, 5)
+    notify("Auto Farm", "Level siap → mulai Auto Roll Style: " .. goalText(cfg.style), 5)
     startKind("style")
 end
 
@@ -1927,13 +2016,28 @@ do
     })
 
     tab:Input({
-        Title = "Target manual (bisa lebih dari 1, pisah koma)",
+        Title = "Target manual (nama / tier, mis. Godly+ / Secret / Godly)",
         Value = C.target,
-        Placeholder = "Hinto, Kyamo (Godly)",
+        Placeholder = "Hinto, Kyamo (Godly), atau Godly+ / Secret+",
         Callback = onChange(function(text)
             C.target = text or ""
             pcall(function() dd:Set(dropdownLabel(C.target, STYLE_LIST) or (C.target ~= "" and CUSTOM_OPT or PLACEHOLDER_STYLE)) end)
         end),
+    })
+
+    tab:Dropdown({
+        Title = "Target Tier Style (gacha per tier)",
+        Values = tierOptionList(STYLE_LIST),
+        Value = (C.tier ~= "" and C.tier) or TIER_OPT_OFF,
+        Callback = onChange(function(option)
+            C.tier = (option == TIER_OPT_OFF) and "" or option
+        end),
+    })
+
+    tab:Toggle({
+        Title = "Tier itu aja (off = tier itu ke atas)",
+        Value = C.tierExact,
+        Callback = onChange(function(on) C.tierExact = on end),
     })
 
     tab:Dropdown({
@@ -1944,7 +2048,7 @@ do
     })
 
     toggles.styleLock = tab:Toggle({
-        Title = "Auto Lock Style Saat Kena Target",
+        Title = "Auto Lock Style Saat Kena Target/Tier",
         Value = C.autoLock,
         Callback = onChange(function(on) C.autoLock = on end),
     })
@@ -1985,7 +2089,8 @@ do
             local cur = readCurrent("style")
             local s = selectedSlot("style")
             local info = slotInfo("style", s)
-            notify("Style", "Current: " .. tostring(cur or "?") .. " · slot " .. tostring(s) .. (info and info.locked and " (LOCKED)" or ""), 5)
+            local tier = rarityOf("style", cur)
+            notify("Style", "Current: " .. tostring(cur or "?") .. (tier and (" [" .. tier .. "]") or "") .. " · slot " .. tostring(s) .. (info and info.locked and " (LOCKED)" or ""), 5)
         end,
     })
 end
@@ -2011,13 +2116,28 @@ do
     })
 
     tab:Input({
-        Title = "Target manual (bisa lebih dari 1, pisah koma)",
+        Title = "Target manual (nama / tier, mis. Godly+ / Secret / Godly)",
         Value = C.target,
-        Placeholder = "Shield Breaker, Steel Block",
+        Placeholder = "Shield Breaker, Steel Block, atau Godly+ / Secret+",
         Callback = onChange(function(text)
             C.target = text or ""
             pcall(function() dd:Set(dropdownLabel(C.target, ABILITY_LIST) or (C.target ~= "" and CUSTOM_OPT or PLACEHOLDER_ABILITY)) end)
         end),
+    })
+
+    tab:Dropdown({
+        Title = "Target Tier Ability (gacha per tier)",
+        Values = tierOptionList(ABILITY_LIST),
+        Value = (C.tier ~= "" and C.tier) or TIER_OPT_OFF,
+        Callback = onChange(function(option)
+            C.tier = (option == TIER_OPT_OFF) and "" or option
+        end),
+    })
+
+    tab:Toggle({
+        Title = "Tier itu aja (off = tier itu ke atas)",
+        Value = C.tierExact,
+        Callback = onChange(function(on) C.tierExact = on end),
     })
 
     tab:Dropdown({
@@ -2028,7 +2148,7 @@ do
     })
 
     toggles.abilityLock = tab:Toggle({
-        Title = "Auto Lock Ability Saat Kena Target",
+        Title = "Auto Lock Ability Saat Kena Target/Tier",
         Value = C.autoLock,
         Callback = onChange(function(on) C.autoLock = on end),
     })
@@ -2052,7 +2172,8 @@ do
             local cur = readCurrent("ability")
             local s = selectedSlot("ability")
             local info = slotInfo("ability", s)
-            notify("Ability", "Current: " .. tostring(cur or "?") .. " · slot " .. tostring(s) .. (info and info.locked and " (LOCKED)" or ""), 5)
+            local tier = rarityOf("ability", cur)
+            notify("Ability", "Current: " .. tostring(cur or "?") .. (tier and (" [" .. tier .. "]") or "") .. " · slot " .. tostring(s) .. (info and info.locked and " (LOCKED)" or ""), 5)
         end,
     })
 end

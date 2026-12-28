@@ -23,6 +23,7 @@ Masuk ke Volleyball Legends, tunggu sampai di **lobby**, baru execute. Window **
 | **Auto Lock Style** | Begitu style target kena, slot aktif langsung di-lock (`StyleService.RF.ToggleLockSlot`). Slot yang lagi ke-lock otomatis di-unlock dulu sebelum roll biar gak nyangkut. Ada juga tombol `Lock Slot Sekarang` / `Unlock Slot Sekarang`. |
 | **Hop Server** | Tombol di tab Settings: ambil daftar server publik place ini (`games.roblox.com/v1/games/<placeId>/servers/Public`), pilih acak yang belum penuh, lalu `TeleportToPlaceInstance`. |
 | **Rarity di target** | Target manual boleh ditulis `Hinto (Common)` atau `Hinto`, keduanya cocok. Target bisa lebih dari satu, pisah koma: `Hinto, Kyamo (Godly)`. |
+| **Target per tier** | Gacha Style/Ability bisa berdasarkan tier: pilih dropdown `Target Tier` (mis. `Godly` = semua Godly ke atas, atau nyalakan `Tier itu aja` buat cuma tier itu), atau tulis di target manual: `Godly` (hanya Godly), `Godly+` / `>=Godly` / `tier:Godly` (Godly ke atas). Bisa dicampur nama: `Hinto, Secret+`. Auto lock ikut jalan saat hasil cocok target nama maupun tier. |
 
 ## Fitur bawaan
 
