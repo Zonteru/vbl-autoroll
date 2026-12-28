@@ -1197,16 +1197,41 @@ local function dataBack()
     end))
 end
 
+local RESUME_FLAG_FILE = FOLDER .. "/resume.flag"
+local RESUME_FLAG_MAX_AGE = 300 -- detik; abaikan flag kalau udah basi
+
+local function setResumeFlag()
+    pcall(function()
+        if type(writefile) ~= "function" then return end
+        if type(isfolder) == "function" and type(makefolder) == "function" and not isfolder(FOLDER) then
+            makefolder(FOLDER)
+        end
+        writefile(RESUME_FLAG_FILE, tostring(os.time()))
+    end)
+end
+
+-- Cuma true kalau script ini barusan dijalanin ulang otomatis setelah rejoin/teleport
+-- yang dipicu script sendiri (lihat queueSelf). Start manual biasa = flag gak ada.
+local function consumeResumeFlag()
+    local fresh = false
+    pcall(function()
+        if type(isfile) ~= "function" or not isfile(RESUME_FLAG_FILE) then return end
+        local data = (type(readfile) == "function") and readfile(RESUME_FLAG_FILE) or ""
+        local ts = tonumber(data)
+        if ts then
+            local age = os.time() - ts
+            if age >= -60 and age <= RESUME_FLAG_MAX_AGE then fresh = true end
+        end
+        if type(delfile) == "function" then delfile(RESUME_FLAG_FILE) end
+    end)
+    return fresh
+end
+
 local function queueSelf()
     if not cfg.autoExecute or type(queueFn) ~= "function" then return end
-    if type(genv.VBL_AUTOROLL_URL) == "string" and genv.VBL_AUTOROLL_URL ~= "" then
-        pcall(queueFn, 'loadstring(game:HttpGet("' .. genv.VBL_AUTOROLL_URL .. '"))()')
-    elseif type(isfile) == "function" and type(readfile) == "function" and isfile(FILE) then
-        -- tidak bisa queue readfile lintas server (file tetap ada di device) -> pakai URL raw
-        pcall(queueFn, 'loadstring(game:HttpGet("' .. RAW_URL .. '"))()')
-    else
-        pcall(queueFn, 'loadstring(game:HttpGet("' .. RAW_URL .. '"))()')
-    end
+    local url = (type(genv.VBL_AUTOROLL_URL) == "string" and genv.VBL_AUTOROLL_URL ~= "") and genv.VBL_AUTOROLL_URL or RAW_URL
+    local ok = pcall(queueFn, 'loadstring(game:HttpGet("' .. url .. '"))()')
+    if ok then setResumeFlag() end
 end
 
 local userStopped = false
@@ -2867,21 +2892,24 @@ genv.VBL_AUTOROLL_UNLOAD = unloadFn
 
 task.delay(1.5, function()
     ready = true
-    -- Autoload: pakai config tersimpan, lalu fitur yang ON langsung dijalankan.
+    local isRejoinContinuation = consumeResumeFlag()
+    -- Lanjutan setelah rejoin yang dipicu script sendiri (queue_on_teleport).
+    -- Start manual biasa TIDAK masuk sini, jadi fitur gak bakal auto-aktif sendiri.
+    if isRejoinContinuation and cfg.autoExecute and not userStopped then
+        if resumeActiveFeatures(true) then return end
+    end
+    -- Autoload: cuma jalan kalau toggle Autoload Config memang di-ON kan.
     if configMeta.autoload and configMeta.last ~= "" and configExists(configMeta.last) then
         if loadConfigByName(configMeta.last, { silent = true, activate = false }) then
-            notify("Config", "Autoload '" .. configMeta.last .. "' — settingan & fitur langsung aktif.", 4)
+            notify("Config", "Autoload '" .. configMeta.last .. "' - settingan & fitur langsung aktif.", 4)
             resumeActiveFeatures(true)
             return
         end
     end
-    if cfg.autoExecute and not userStopped then
-        if resumeActiveFeatures(true) then return end
-    else
-        cfg.style.on, cfg.ability.on, cfg.daily.on, cfg.farm.on, cfg.season.on = false, false, false, false, false
-        saveCfg()
-        syncToggles()
-    end
+    -- Start manual tanpa autoload: settingan tetap kebaca, tapi semua fitur OFF dulu.
+    cfg.style.on, cfg.ability.on, cfg.daily.on, cfg.farm.on, cfg.season.on = false, false, false, false, false
+    saveCfg()
+    syncToggles()
 end)
 
 -- refresh daftar kode redeem di background pas script di-load (biar selalu terbaru)

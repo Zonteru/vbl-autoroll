@@ -41,6 +41,11 @@ Config utama ada di workspace executor: `VBLAutoRoll/config.json`. Kalau `Auto E
 
 Config simpanan (profile) ada di `VBLAutoRoll/configs/<nama>.json`; `VBLAutoRoll/config_meta.json` nyatet config terakhir yang dipilih + status `Autoload`. Kalau `Autoload Config` ON, pas script dijalankan script otomatis load config terakhir dan langsung menyalakan fitur yang tersimpan ON (Auto Farm / Season / Style / Ability / Daily). Format lama `config.json` (yang masih pakai `tier` tunggal) tetap kebaca dan otomatis dipindah ke pilihan multi-tier.
 
+**Kapan fitur auto-aktif pas script dijalankan:**
+- `Autoload Config` **ON** → config tersimpan dimuat dan fitur yang ON langsung jalan.
+- `Autoload Config` **OFF** (start manual biasa) → settingan tetap kebaca dari `config.json`, tapi **semua fitur OFF dulu**; gak ada yang auto-aktif sendiri.
+- Lanjutan setelah **rejoin/teleport yang dipicu script sendiri** (auto rollback + rejoin, season rejoin, farm selesai level) → script nulis penanda `VBLAutoRoll/resume.flag` tepat sebelum teleport, jadi pas script jalan lagi di server baru fitur yang lagi jalan lanjut otomatis (asal `Auto Execute Setelah Rejoin` ON). Penanda ini sekali pakai dan otomatis diabaikan kalau udah lebih dari 5 menit (biar start manual berikutnya tetap bersih).
+
 > Biar auto-resume setelah rejoin jalan, executor butuh `queue_on_teleport` (atau Delta `AutoExecute`). Kalau executor-mu punya menu **Autoexecute** (Delta: `/sdcard/Delta/Autoexecute/text.txt`), ganti isinya dengan satu baris `loadstring` di atas.
 
 ## Catatan teknis
