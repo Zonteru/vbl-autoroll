@@ -29,7 +29,8 @@ Masuk ke Volleyball Legends, tunggu sampai di **lobby**, baru execute. Window **
 - **Style / Ability tab** — Auto Roll pakai remote `Roll` (`Roll:InvokeServer(lucky)`). Tipe spin Normal / Lucky, target banyak, max roll, delay, auto rollback + rejoin kalau habis roll, auto execute setelah rejoin.
 - **Daily tab** — Auto reroll daily task (`DailyRewardService.RF.RerollDailyTask`) buat ngejar reward `MasterySkip` / `Gem` / `Yen`, bisa cek semua 3 slot, skip slot yang udah selesai, dan tombol `Inspect 3 Daily Quests`.
 - **Season tab** — Auto Season Roll: baca jumlah token, klik Buy, kalau token naik → rejoin simpan; kalau turun / gak berubah → data back + rejoin.
-- **Farm tab** — Auto Farm pakai remote `BallService` (`CreateHitbox`, `Interact`, `UpdateTilt`, `Jump`) sampai target level, lalu balik lobby → redeem code → rejoin → auto roll style. Ada `Return ke Lobby`, `Redeem Semua Kode`, `Heaven Fix Lag + FPS`.
+- **Farm tab** — Auto Farm pakai remote `BallService` (`CreateHitbox`, `Interact`, `UpdateTilt`, `Jump`) sampai target level, lalu balik lobby → redeem code → rejoin → auto roll style. Ada `Return ke Lobby`, `Redeem Semua Kode (auto-update)`, `Update Daftar Kode Sekarang`, `Heaven Fix Lag + FPS`.
+- **Redeem code auto-update** — daftar kode diambil otomatis dari internet (utama: `codes.txt` di repo ini + KodeGG; fallback: Beebom bagian NEW, kayak script original). Di-refresh pas script di-load dan sebelum redeem; hasil terakhir di-cache di `VBLAutoRoll/codes_cache.txt` biar tetap jalan kalau lagi offline. Mau update kode tanpa rilis ulang script? Cukup edit [`codes.txt`](codes.txt) di repo ini.
 - **Settings tab** — Max rolls (1–25), delay, Auto Rollback + Rejoin, Auto Execute Setelah Rejoin, **Hop Server**, Data back + Rejoin, Stop & Reset All.
 
 ## Setting yang disimpan

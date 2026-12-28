@@ -1,0 +1,35 @@
+# Daftar kode redeem Volleyball Legends
+# Di-fetch otomatis oleh vbl_autoroll.lua (raw.githubusercontent.com/Zonteru/vbl-autoroll/main/codes.txt)
+# Tambah / hapus kode di sini kalau ada update — script langsung ikut update tanpa rilis ulang.
+# Baris komentar diawali #. Satu kode per baris.
+
+# --- Newest (28 Dec 2026) ---
+ITSCAT_70K
+ITSCAT_70K_AGAIN
+KRAZY_130K
+KEEP_ON_SPINNING
+
+# --- Desember 2026 ---
+DAILY_RETURNS
+ENCHO_IS_BACK
+BYE_2026
+SERVERS_ARE_SUFFERING
+PLEASE_GIMME_AKARI
+SPINS_TEST_CODE
+UPDATE_101
+MERRY_CHRISTMAS
+LEAD_FEET_IS_BACK
+UPDATE_100
+TSH_IS_BACK
+CLANS
+UPDATE_99
+SEASON_21
+LET_IT_SNOW
+HIGH_NOON
+KORUTO
+UPDATE_98
+LUCKYTURKEY
+TURKEY_STAMPEDE
+YOGAN_RETURNS
+UPDATE_97
+UPDATE_96

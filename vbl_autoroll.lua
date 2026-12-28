@@ -107,7 +107,20 @@ local PRESET_MAP = {
     ["MasterySkip, Gem"] = "MasterySkip, Gem",
     ["MasterySkip, Gem, Yen"] = "MasterySkip, Gem, Yen",
 }
-local CODES = { "UPDATE_100", "TSH_IS_BACK", "CLANS" }
+-- Kode redeem: fallback bawaan; daftar terbaru di-fetch otomatis dari internet
+local CODES = {
+    "ITSCAT_70K", "ITSCAT_70K_AGAIN", "KRAZY_130K", "KEEP_ON_SPINNING",
+    "DAILY_RETURNS", "ENCHO_IS_BACK", "BYE_2026", "SERVERS_ARE_SUFFERING",
+    "PLEASE_GIMME_AKARI", "SPINS_TEST_CODE", "UPDATE_101", "MERRY_CHRISTMAS",
+    "LEAD_FEET_IS_BACK", "UPDATE_100", "TSH_IS_BACK", "CLANS",
+    "UPDATE_99", "SEASON_21", "LET_IT_SNOW", "HIGH_NOON", "KORUTO",
+    "UPDATE_98", "LUCKYTURKEY", "TURKEY_STAMPEDE", "YOGAN_RETURNS",
+    "UPDATE_97", "UPDATE_96",
+}
+local CODES_URL = "https://raw.githubusercontent.com/Zonteru/vbl-autoroll/main/codes.txt"
+local KODEGG_URL = "https://kodegg.com/en/roblox/volleyball-legends"
+local BEEBOM_URL = "https://beebom.com/haikyuu-legends-codes/"
+local CODES_CACHE_FILE = FOLDER .. "/codes_cache.txt"
 
 local DELAYS = { 0, 0.1, 0.15, 0.2, 0.25, 0.3, 0.5 }
 local MIN_TARGET_LEVEL = 15
@@ -608,23 +621,175 @@ local function returnToLobbyAsync()
 end
 
 -- =====================================================================
--- REDEEM CODES
+-- REDEEM CODES (auto-update)
 -- =====================================================================
+local codeState = { list = {}, source = "bawaan", lastFetch = -1, busy = false }
+
+local function addCodeToken(list, seen, token)
+    token = tostring(token or ""):match("^%s*([%w_]+)%s*$")
+    if not token then return false end
+    token = token:upper()
+    if #token < 3 or #token > 40 then return false end
+    if token == "NEW" or token == "CODE" or token == "CODES" then return false end
+    if not token:find("%u") then return false end
+    if seen[token] then return false end
+    seen[token] = true
+    list[#list + 1] = token
+    return true
+end
+
+local function parseCodesText(text)
+    local list, seen = {}, {}
+    for line in tostring(text or ""):gmatch("[^\r\n]+") do
+        line = line:gsub("#.*$", ""):gsub("--.*$", "")
+        for tok in line:gmatch("[%w_]+") do
+            if tok == tok:upper() then
+                addCodeToken(list, seen, tok)
+            end
+        end
+    end
+    return list
+end
+
+local function parseKodeGG(html)
+    local list, seen = {}, {}
+    for group in tostring(html or ""):gmatch('data%-codes="([^"]+)"') do
+        for tok in group:gmatch("[%w_]+") do
+            addCodeToken(list, seen, tok)
+        end
+    end
+    return list
+end
+
+local function parseBeebomNew(html)
+    local list, seen = {}, {}
+    for block in tostring(html or ""):gmatch("<li[^>]*>(.-)</li>") do
+        if block:upper():find("NEW", 1, true) then
+            local tok = block:match("<strong>([%w_]+)</strong>")
+                or block:match("<code>([%w_]+)</code>")
+                or block:match("^%s*([%u%d_]+)")
+            if tok then addCodeToken(list, seen, tok) end
+        end
+    end
+    return list
+end
+
+local function mergeCodeList(target, seen, list, label, sources)
+    local added = 0
+    for _, code in ipairs(list or {}) do
+        if addCodeToken(target, seen, code) then added = added + 1 end
+    end
+    if added > 0 and sources then
+        sources[#sources + 1] = label .. " (" .. added .. ")"
+    end
+    return added
+end
+
+local function fetchCodesFromWeb()
+    local merged, seen, sources = {}, {}, {}
+
+    local okKG, htmlKG = pcall(function() return game:HttpGet(KODEGG_URL) end)
+    if okKG and type(htmlKG) == "string" and #htmlKG > 0 then
+        mergeCodeList(merged, seen, parseKodeGG(htmlKG), "KodeGG", sources)
+    end
+
+    local okTxt, txt = pcall(function() return game:HttpGet(CODES_URL) end)
+    if okTxt and type(txt) == "string" and #txt > 0 then
+        mergeCodeList(merged, seen, parseCodesText(txt), "codes.txt", sources)
+    end
+
+    if #merged == 0 then
+        local okBB, htmlBB = pcall(function() return game:HttpGet(BEEBOM_URL) end)
+        if okBB and type(htmlBB) == "string" and #htmlBB > 0 then
+            mergeCodeList(merged, seen, parseBeebomNew(htmlBB), "Beebom", sources)
+        end
+    end
+
+    if #merged == 0 then return nil, nil end
+    return merged, (#sources > 0 and table.concat(sources, " + ") or "web")
+end
+
+local function saveCodesCache(list, source)
+    pcall(function()
+        if type(writefile) ~= "function" then return end
+        if type(isfolder) == "function" and not isfolder(FOLDER) then makefolder(FOLDER) end
+        local lines = { "# VBL AutoRoll+ codes cache", "-- source: " .. tostring(source) }
+        for _, c in ipairs(list) do lines[#lines + 1] = c end
+        writefile(CODES_CACHE_FILE, table.concat(lines, "\n"))
+    end)
+end
+
+local function loadCachedCodes()
+    local list = {}
+    pcall(function()
+        if type(isfile) ~= "function" or type(readfile) ~= "function" then return end
+        if not isfile(CODES_CACHE_FILE) then return end
+        list = parseCodesText(readfile(CODES_CACHE_FILE))
+    end)
+    return list
+end
+
+do
+    local seen = {}
+    for _, c in ipairs(loadCachedCodes()) do addCodeToken(codeState.list, seen, c) end
+    for _, c in ipairs(CODES) do addCodeToken(codeState.list, seen, c) end
+    if #codeState.list > 0 then codeState.source = "cache/bawaan" end
+end
+
+local function refreshCodes(force, silent)
+    local now = os.clock()
+    if codeState.busy then return codeState.list, codeState.source end
+    if not force and codeState.lastFetch >= 0 and (now - codeState.lastFetch) < 300 then
+        return codeState.list, codeState.source
+    end
+    codeState.busy = true
+    codeState.lastFetch = now
+    local ok, list, source = pcall(fetchCodesFromWeb)
+    codeState.busy = false
+    if ok and type(list) == "table" and #list > 0 then
+        codeState.list = list
+        codeState.source = source or "web"
+        saveCodesCache(list, codeState.source)
+        if not silent then
+            notify("Redeem Code", "Daftar kode diupdate: " .. #list .. " kode (" .. codeState.source .. ").", 4)
+        end
+    elseif not silent then
+        notify("Redeem Code", "Gagal ambil kode terbaru — pakai daftar tersimpan (" .. #codeState.list .. " kode).", 4)
+    end
+    return codeState.list, codeState.source
+end
+
 local function redeemAllCodes()
+    local codes, source = refreshCodes(false, false)
+    if type(codes) ~= "table" or #codes == 0 then
+        notify("Redeem Code", "Daftar kode kosong.", 4)
+        return false
+    end
     local Redeem = quickRF("CodeService", "Redeem")
     if not Redeem then
         notify("Redeem Code", "CodeService.RF.Redeem tidak ditemukan.", 4)
         return false
     end
-    local n = 0
-    for _, code in ipairs(CODES) do
+    local tried, okCount = 0, 0
+    for _, code in ipairs(codes) do
         local ok, res = pcall(function() return Redeem:InvokeServer(code) end)
-        if ok then n = n + 1 end
-        task.wait(0.3)
-        notify("Redeem Code", code .. " → " .. tostring(ok and res or "error"), 3)
+        tried = tried + 1
+        if ok and res ~= false then okCount = okCount + 1 end
+        task.wait(0.25)
     end
-    notify("Redeem Code", "Selesai redeem " .. tostring(n) .. " kode.", 4)
+    notify("Redeem Code", "Selesai: " .. tried .. " kode dicoba, " .. okCount .. " sukses (sumber: " .. tostring(source) .. ").", 6)
     return true
+end
+
+local function refreshCodesManual()
+    local list, source = refreshCodes(true, true)
+    if type(list) == "table" and #list > 0 then
+        local preview = table.concat(list, ", ", 1, math.min(#list, 12))
+        notify("Redeem Code", "Update selesai: " .. #list .. " kode (" .. tostring(source) .. ").", 4)
+        notify("Kode Terbaru", preview .. (#list > 12 and " ..." or ""), 8)
+    else
+        notify("Redeem Code", "Gagal update daftar kode.", 4)
+    end
 end
 
 -- =====================================================================
@@ -2033,9 +2198,15 @@ do
         end,
     })
     tab:Button({
-        Title = "Redeem Semua Kode",
+        Title = "Redeem Semua Kode (auto-update)",
         Callback = function()
             task.spawn(redeemAllCodes)
+        end,
+    })
+    tab:Button({
+        Title = "Update Daftar Kode Sekarang",
+        Callback = function()
+            task.spawn(refreshCodesManual)
         end,
     })
 end
@@ -2174,4 +2345,10 @@ task.delay(1.5, function()
         cfg.style.on, cfg.ability.on, cfg.daily.on, cfg.farm.on, cfg.season.on = false, false, false, false, false
         saveCfg()
     end
+end)
+
+-- refresh daftar kode redeem di background pas script di-load (biar selalu terbaru)
+task.spawn(function()
+    task.wait(3)
+    pcall(refreshCodes, true, true)
 end)
