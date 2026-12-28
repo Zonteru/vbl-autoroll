@@ -641,7 +641,7 @@ end
 local function parseCodesText(text)
     local list, seen = {}, {}
     for line in tostring(text or ""):gmatch("[^\r\n]+") do
-        line = line:gsub("#.*$", ""):gsub("--.*$", "")
+        line = line:gsub("#.*$", ""):gsub("%-%-.*$", "")
         for tok in line:gmatch("[%w_]+") do
             if tok == tok:upper() then
                 addCodeToken(list, seen, tok)
