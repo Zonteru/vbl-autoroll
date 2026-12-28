@@ -1,0 +1,52 @@
+# VBL AutoRoll+ — Volleyball Legends
+
+Script Luau satu file buat **Volleyball Legends**: auto roll Style & Ability, daftar style lengkap sesuai tier (tinggal pilih, gak bakal typo), auto-lock slot kalau target kena, auto reroll Daily, auto Season roll, auto farm level, Heaven Fix Lag, redeem code, dan tombol **Hop Server**.
+
+## Cara pakai
+
+Paste satu baris ini di executor (Delta / Xeno / Wave / Solara, mobile atau PC):
+
+```lua
+loadstring(game:HttpGet("https://raw.githubusercontent.com/Zonteru/vbl-autoroll/main/vbl_autoroll.lua"))()
+```
+
+Masuk ke Volleyball Legends, tunggu sampai di **lobby**, baru execute. Window **VBL AutoRoll+** langsung muncul.
+
+## Yang baru
+
+| Fitur | Keterangan |
+|---|---|
+| **Daftar Style lengkap** | Dropdown isi 48 style langsung dari data game (`RS.Content.Style`), lengkap dengan tier: `Hinto (Common)` … `Encho (Evo)`. Gak perlu ngetik nama style manual lagi. |
+| **Daftar Ability lengkap** | 14 ability + tier: `Boom Jump (Rare)`, `Shield Breaker (Secret)`, dst. |
+| **Auto Lock Style** | Begitu style target kena, slot aktif langsung di-lock (`StyleService.RF.ToggleLockSlot`). Slot yang lagi ke-lock otomatis di-unlock dulu sebelum roll biar gak nyangkut. Ada juga tombol `Lock Slot Sekarang` / `Unlock Slot Sekarang`. |
+| **Hop Server** | Tombol di tab Settings: ambil daftar server publik place ini (`games.roblox.com/v1/games/<placeId>/servers/Public`), pilih acak yang belum penuh, lalu `TeleportToPlaceInstance`. |
+| **Rarity di target** | Target manual boleh ditulis `Hinto (Common)` atau `Hinto`, keduanya cocok. Target bisa lebih dari satu, pisah koma: `Hinto, Kyamo (Godly)`. |
+
+## Fitur bawaan
+
+- **Style / Ability tab** — Auto Roll pakai remote `Roll` (`Roll:InvokeServer(lucky)`). Tipe spin Normal / Lucky, target banyak, max roll, delay, auto rollback + rejoin kalau habis roll, auto execute setelah rejoin.
+- **Daily tab** — Auto reroll daily task (`DailyRewardService.RF.RerollDailyTask`) buat ngejar reward `MasterySkip` / `Gem` / `Yen`, bisa cek semua 3 slot, skip slot yang udah selesai, dan tombol `Inspect 3 Daily Quests`.
+- **Season tab** — Auto Season Roll: baca jumlah token, klik Buy, kalau token naik → rejoin simpan; kalau turun / gak berubah → data back + rejoin.
+- **Farm tab** — Auto Farm pakai remote `BallService` (`CreateHitbox`, `Interact`, `UpdateTilt`, `Jump`) sampai target level, lalu balik lobby → redeem code → rejoin → auto roll style. Ada `Return ke Lobby`, `Redeem Semua Kode`, `Heaven Fix Lag + FPS`.
+- **Settings tab** — Max rolls (1–25), delay, Auto Rollback + Rejoin, Auto Execute Setelah Rejoin, **Hop Server**, Data back + Rejoin, Stop & Reset All.
+
+## Setting yang disimpan
+
+Config ada di workspace executor: `VBLAutoRoll/config.json`. Kalau `Auto Execute Setelah Rejoin` ON dan auto roll lagi jalan saat rejoin, script lanjut sendiri setelah masuk lobby.
+
+> Biar auto-resume setelah rejoin jalan, steep executor butuh `queue_on_teleport` (atau Delta `AutoExecute`). Kalau executor-mu punya menu **Autoexecute** (Delta: `/sdcard/Delta/Autoexecute/text.txt`), ganti isinya dengan satu baris `loadstring` di atas.
+
+## Catatan teknis
+
+- Style/ability list diambil dari modul game (`Content.Style`, `Content.Ability`) saat riset; kalau game nambah style baru, tambahkan barisnya di `STYLE_LIST` / `ABILITY_LIST` paling atas file.
+- Lock slot: `StyleService.RF.ToggleLockSlot(slotIndex)` — slot `1..3` sesuai `Interface.Lobby.Styles.LeftSidePanel.Slot<n>`. Slot yang ke-lock bikin `Roll` jawab `false, "Your current slot is locked."`.
+- Auto lock / unlock diverifikasi dengan baca ulang ikon `Lock` di UI slot.
+- `Hop Server` butuh akses `HttpService` lewat `game:HttpGet` (executor).
+- `Auto Rollback + Rejoin` pakai `SettingsService.RF.UpdateKeybind` dengan keybind aneh (cara yang sama kayak script Auto Roll All yang umum dipakai) — kalau gagal, auto roll berhenti dan kasih notifikasi.
+
+## Struktur
+
+```
+vbl_autoroll.lua   — script utama (single file)
+README.md
+```
